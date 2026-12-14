@@ -1,0 +1,29 @@
+server {
+    listen 80;
+    server_name helpdesk.kel05.lab _;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    server_name helpdesk.kel05.lab _;
+
+    ssl_certificate /etc/nginx/ssl/kel05.crt;
+    ssl_certificate_key /etc/nginx/ssl/kel05.key;
+
+    root /opt/helpdesk/app/public;
+    index index.php index.html;
+
+    client_max_body_size 16M;
+
+    location / {
+        try_files $uri $uri/ /index.php?$query_string;
+    }
+
+    location ~ \.php$ {
+        include fastcgi_params;
+        fastcgi_pass 127.0.0.1:9000;
+        fastcgi_index index.php;
+        fastcgi_param SCRIPT_FILENAME /var/www/html/public$fastcgi_script_name;
+    }
+}

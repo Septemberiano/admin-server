@@ -1,0 +1,54 @@
+---
+- name: Disaster Recovery & Restore Infrastruktur Kel05
+  hosts: server_kel05
+  become: true
+
+  vars:
+    latest_backup: "/var/backups/kel05/latest"
+
+  tasks:
+    - name: Pastikan arsip backup 'latest' tersedia
+      stat:
+        path: "{{ latest_backup }}/nfs-uploads.tar.gz"
+      register: backup_check
+      failed_when: not backup_check.stat.exists
+
+    - name: Pulihkan file lampiran NFS dari arsip backup terbaru
+      unarchive:
+        src: "{{ latest_backup }}/nfs-uploads.tar.gz"
+        dest: /srv/nfs/
+        remote_src: yes
+
+    - name: Pulihkan direktori aplikasi & database Helpdesk
+      unarchive:
+        src: "{{ latest_backup }}/app-helpdesk.tar.gz"
+        dest: /opt/
+        remote_src: yes
+
+    - name: Pastikan izin kepemilikan folder NFS tetap UID 82 (www-data container)
+      file:
+        path: /srv/nfs/helpdesk-uploads
+        state: directory
+        owner: "82"
+        group: "82"
+        recurse: yes
+
+    - name: Restart container Docker & layanan jaringan setelah pemulihan
+      shell: |
+        cd /opt/helpdesk-kel05 && docker compose restart
+        systemctl restart named nginx nfs-kernel-server
+      changed_when: true
+
+    - name: Verifikasi kesehatan portal pasca-restore
+      uri:
+        url: "https://192.168.56.10/health.php"
+        headers:
+          Host: "helpdesk.kel05.lab"
+        validate_certs: no
+        return_content: yes
+      register: post_restore_health
+      failed_when: "'healthy' not in post_restore_health.content"
+
+    - name: Tampilkan status pemulihan
+      debug:
+        msg: "Restore selesai. Status aplikasi: {{ post_restore_health.content }}"

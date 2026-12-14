@@ -1,0 +1,71 @@
+---
+- name: Provisioning & Verifikasi Infrastruktur Kel05
+  hosts: server_kel05
+  become: true
+
+  vars:
+    domain_name: "helpdesk.kel05.lab"
+    internal_ip: "192.168.56.10"
+    nfs_dir: "/srv/nfs/helpdesk-uploads"
+    app_dir: "/opt/helpdesk-kel05"
+
+  tasks:
+    - name: Pastikan paket dasar infrastruktur terpasang
+      apt:
+        name:
+          - bind9
+          - bind9utils
+          - nginx
+          - nfs-kernel-server
+          - ufw
+          - curl
+        state: present
+        update_cache: yes
+
+    - name: Pastikan direktori shared storage NFS tersedia dengan izin yang sesuai
+      file:
+        path: "{{ nfs_dir }}"
+        state: directory
+        owner: "82"
+        group: "82"
+        mode: "0775"
+
+    - name: Pastikan seluruh layanan utama berjalan aktif saat boot
+      systemd:
+        name: "{{ item }}"
+        state: started
+        enabled: yes
+      loop:
+        - named
+        - nginx
+        - nfs-kernel-server
+        - openvpn-server@server
+
+    - name: Pastikan container Docker Helpdesk berjalan
+      command: docker compose up -d
+      args:
+        chdir: "{{ app_dir }}"
+      register: docker_out
+      changed_when: "'Started' in docker_out.stderr or 'Created' in docker_out.stderr"
+
+    - name: Uji resolusi DNS internal BIND9 untuk domain portal
+      command: dig @{{ internal_ip }} {{ domain_name }} +short
+      register: dns_check
+      changed_when: false
+      failed_when: internal_ip not in dns_check.stdout
+
+    - name: Uji endpoint kesehatan aplikasi web HTTPS
+      uri:
+        url: "https://{{ internal_ip }}/health.php"
+        headers:
+          Host: "{{ domain_name }}"
+        validate_certs: no
+        return_content: yes
+      register: web_health
+      failed_when: "'healthy' not in web_health.content"
+
+    - name: Tampilkan ringkasan status infrastruktur
+      debug:
+        msg:
+          - "DNS {{ domain_name }} -> {{ dns_check.stdout }}"
+          - "Web Health Check -> {{ web_health.content }}"

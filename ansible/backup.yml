@@ -1,0 +1,53 @@
+---
+- name: Backup Otomatis Infrastruktur & Data Kel05
+  hosts: server_kel05
+  become: true
+
+  vars:
+    backup_root: "/var/backups/kel05"
+    timestamp: "{{ ansible_date_time.iso8601_basic_short }}"
+    current_backup_dir: "{{ backup_root }}/{{ timestamp }}"
+
+  tasks:
+    - name: Buat direktori penyimpanan backup berstempel waktu
+      file:
+        path: "{{ current_backup_dir }}"
+        state: directory
+        mode: "0700"
+
+    - name: Backup direktori aplikasi & database Helpdesk
+      archive:
+        path: /opt/helpdesk-kel05
+        dest: "{{ current_backup_dir }}/app-helpdesk.tar.gz"
+        format: gz
+
+    - name: Backup file lampiran tiket di shared storage NFS
+      archive:
+        path: /srv/nfs/helpdesk-uploads
+        dest: "{{ current_backup_dir }}/nfs-uploads.tar.gz"
+        format: gz
+
+    - name: Backup konfigurasi layanan jaringan (BIND9, Nginx, OpenVPN)
+      archive:
+        path:
+          - /etc/bind
+          - /etc/nginx/sites-available
+          - /etc/openvpn/server
+        dest: "{{ current_backup_dir }}/network-configs.tar.gz"
+        format: gz
+
+    - name: Buat symlink 'latest' menuju hasil backup terbaru
+      file:
+        src: "{{ current_backup_dir }}"
+        dest: "{{ backup_root }}/latest"
+        state: link
+        force: yes
+
+    - name: Tampilkan daftar file hasil backup
+      command: ls -lh {{ current_backup_dir }}
+      register: backup_files
+      changed_when: false
+
+    - name: Ringkasan hasil backup
+      debug:
+        var: backup_files.stdout_lines
